@@ -35,8 +35,10 @@ void Session::run() {
         // intentional: responding to forged messages helps attackers.
         Message wire;
         while (recv_message(fd_, wire)) {
-            // Decrypt payload in-place; throws on authentication failure.
-            wire.payload = crypto::decrypt(session_key_, wire.payload);
+            // Decrypt then decompress.  If either throws, the outer catch
+            // closes the connection.
+            wire.payload = crypto::decompress_payload(
+                               crypto::decrypt(session_key_, wire.payload));
             wire.header.payload_len = static_cast<uint32_t>(wire.payload.size());
 
             Message resp;
@@ -58,8 +60,9 @@ void Session::run() {
                 resp = Message::make_error(wire.header.request_id, e.what());
             }
 
-            // Encrypt response payload before sending.
-            resp.payload = crypto::encrypt(session_key_, resp.payload);
+            // Compress then encrypt before sending.
+            resp.payload = crypto::encrypt(session_key_,
+                               crypto::compress_payload(resp.payload));
             resp.header.payload_len = static_cast<uint32_t>(resp.payload.size());
             send_message(fd_, resp);
         }
@@ -183,11 +186,20 @@ Message Session::handle_stats(const Message& req) {
                                   static_cast<double>(total))
                                : 0.0;
 
+    auto cs = crypto::compression_stats();
     std::ostringstream oss;
     oss << "cache_hits="    << s.hits
         << " cache_misses=" << s.misses
         << " hit_rate="     << std::fixed << std::setprecision(1) << rate << "%"
-        << " connected_clients=" << connected_clients_.load();
+        << " connected_clients=" << connected_clients_.load()
+        << " avg_compression_ratio=";
+    if (cs.bytes_in == 0) {
+        oss << "N/A";
+    } else {
+        oss << std::setprecision(2)
+            << (static_cast<double>(cs.bytes_out) /
+                static_cast<double>(cs.bytes_in));
+    }
 
     std::string body = oss.str();
     return Message::make_ack(req.header.request_id,

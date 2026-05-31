@@ -57,16 +57,18 @@ Client::~Client() {
 // ─── round_trip ───────────────────────────────────────────────────────────────
 
 Message Client::round_trip(Message req) {
-    // Encrypt payload before sending; update payload_len to reflect blob size.
-    req.payload = crypto::encrypt(session_key_, req.payload);
+    // Compress then encrypt before sending.
+    req.payload = crypto::encrypt(session_key_,
+                                  crypto::compress_payload(req.payload));
     req.header.payload_len = static_cast<uint32_t>(req.payload.size());
     send_message(fd_, req);
 
-    // Receive and decrypt.  decrypt() throws on GCM tag mismatch.
+    // Receive, decrypt then decompress.  Either step throws on failure.
     Message wire;
     if (!recv_message(fd_, wire))
         throw std::runtime_error("Server closed connection unexpectedly");
-    wire.payload = crypto::decrypt(session_key_, wire.payload);
+    wire.payload = crypto::decompress_payload(
+                       crypto::decrypt(session_key_, wire.payload));
     wire.header.payload_len = static_cast<uint32_t>(wire.payload.size());
 
     if (wire.header.op == OP_ERROR) {

@@ -64,6 +64,35 @@ std::vector<uint8_t> encrypt(const std::vector<uint8_t>& key,
 std::vector<uint8_t> decrypt(const std::vector<uint8_t>& key,
                               const std::vector<uint8_t>& blob);
 
+// ── Compression ──────────────────────────────────────────────────────────────
+//
+//  Payloads are compressed before encryption (encryption kills compressibility,
+//  so compressing first is the only effective order).
+//
+//  Wire layout produced by compress_payload:
+//    [1-byte flag: 0x00=raw, 0x01=zlib] [4-byte original_size (big-endian)] [data]
+//
+//  Compression is skipped when payload <= 256 bytes — small inputs often
+//  expand under deflate due to the zlib header and Huffman-table overhead.
+//  If the compressed output would be larger than the input anyway, the raw
+//  path is taken even for large payloads.
+
+constexpr size_t COMPRESS_THRESHOLD = 256;  // Bytes; payloads at or below skip compression
+
+// Prepend compression header; compress data if it exceeds the threshold.
+std::vector<uint8_t> compress_payload(const std::vector<uint8_t>& data);
+
+// Strip compression header and decompress if needed.
+// Throws std::runtime_error on zlib failure.
+std::vector<uint8_t> decompress_payload(const std::vector<uint8_t>& data);
+
+// Server-wide compression statistics (accumulated across all sessions).
+struct CompressionStats {
+    uint64_t bytes_in;   // Uncompressed size of payloads that were actually compressed
+    uint64_t bytes_out;  // Compressed size of the same payloads
+};
+CompressionStats compression_stats();
+
 // ── Handshake ─────────────────────────────────────────────────────────────────
 
 // Client side: send our ephemeral public key via OP_HANDSHAKE, receive the

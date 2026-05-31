@@ -8,7 +8,10 @@
 #include <openssl/kdf.h>
 #include <openssl/rand.h>
 #include <openssl/x509.h>   // i2d_PUBKEY, d2i_PUBKEY
+#include <zlib.h>
 
+#include <arpa/inet.h>      // htonl / ntohl
+#include <atomic>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -256,6 +259,98 @@ std::vector<uint8_t> decrypt(const std::vector<uint8_t>& key,
 
     plaintext.resize(static_cast<size_t>(out_len + final_len));
     return plaintext;
+}
+
+// ─── Compression globals ─────────────────────────────────────────────────────
+//
+//  Only payloads that were actually compressed (size > threshold and the
+//  compressed output was smaller) contribute to these counters.
+//
+static std::atomic<uint64_t> g_comp_bytes_in{0};
+static std::atomic<uint64_t> g_comp_bytes_out{0};
+
+// ─── compress_payload ────────────────────────────────────────────────────────
+//
+//  Wire layout: [1-byte flag][4-byte orig_size (big-endian)][data]
+//    flag 0x00 = raw (no compression applied)
+//    flag 0x01 = zlib deflate
+//
+static constexpr uint8_t FLAG_RAW  = 0x00;
+static constexpr uint8_t FLAG_ZLIB = 0x01;
+
+std::vector<uint8_t> compress_payload(const std::vector<uint8_t>& data) {
+    uint32_t orig_size_net = htonl(static_cast<uint32_t>(data.size()));
+
+    auto make_raw = [&]() {
+        std::vector<uint8_t> out(5 + data.size());
+        out[0] = FLAG_RAW;
+        std::memcpy(out.data() + 1, &orig_size_net, 4);
+        std::memcpy(out.data() + 5, data.data(), data.size());
+        return out;
+    };
+
+    if (data.size() <= COMPRESS_THRESHOLD)
+        return make_raw();   // Too small — skip compression
+
+    // Attempt zlib deflate.
+    uLongf bound = compressBound(static_cast<uLong>(data.size()));
+    std::vector<uint8_t> compressed(static_cast<size_t>(bound));
+    uLongf comp_len = bound;
+
+    int rc = ::compress2(compressed.data(), &comp_len,
+                         data.data(), static_cast<uLong>(data.size()),
+                         Z_DEFAULT_COMPRESSION);
+
+    if (rc != Z_OK || comp_len >= data.size())
+        return make_raw();   // Compression failed or expanded the payload
+
+    compressed.resize(static_cast<size_t>(comp_len));
+
+    // Record stats only for payloads that actually shrank.
+    g_comp_bytes_in  += data.size();
+    g_comp_bytes_out += comp_len;
+
+    std::vector<uint8_t> out(5 + compressed.size());
+    out[0] = FLAG_ZLIB;
+    std::memcpy(out.data() + 1, &orig_size_net, 4);
+    std::memcpy(out.data() + 5, compressed.data(), compressed.size());
+    return out;
+}
+
+// ─── decompress_payload ──────────────────────────────────────────────────────
+
+std::vector<uint8_t> decompress_payload(const std::vector<uint8_t>& data) {
+    if (data.size() < 5)
+        throw std::runtime_error("decompress_payload: header missing");
+
+    uint8_t flag = data[0];
+    uint32_t orig_size_net;
+    std::memcpy(&orig_size_net, data.data() + 1, 4);
+    uint32_t orig_size = ntohl(orig_size_net);
+
+    const uint8_t* payload     = data.data() + 5;
+    size_t         payload_len = data.size() - 5;
+
+    if (flag == FLAG_RAW)
+        return std::vector<uint8_t>(payload, payload + payload_len);
+
+    // Inflate
+    std::vector<uint8_t> out(orig_size);
+    uLongf out_len = orig_size;
+    int rc = ::uncompress(out.data(), &out_len,
+                          payload, static_cast<uLong>(payload_len));
+    if (rc != Z_OK)
+        throw std::runtime_error("zlib uncompress failed (code " +
+                                 std::to_string(rc) + ")");
+
+    out.resize(static_cast<size_t>(out_len));
+    return out;
+}
+
+// ─── compression_stats ───────────────────────────────────────────────────────
+
+CompressionStats compression_stats() {
+    return {g_comp_bytes_in.load(), g_comp_bytes_out.load()};
 }
 
 // ─── client_handshake ────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 CXX      := g++
 CXXFLAGS := -std=c++17 -Wall -Wextra -Wpedantic -pthread -O2
-LIBS     := -lssl -lcrypto
+LIBS     := -lssl -lcrypto -lz
 
 SRC := src
 
@@ -40,7 +40,7 @@ STRESS_BIN := fern_stress_test
 
 # ─── Targets ─────────────────────────────────────────────────────────────────
 
-.PHONY: all server client stress clean
+.PHONY: all server client stress test clean
 
 all: server client
 
@@ -55,6 +55,9 @@ client: $(CLIENT_SRCS)
 stress: $(STRESS_SRCS)
 	$(CXX) $(CXXFLAGS) -I$(SRC) $(STRESS_SRCS) -o $(STRESS_BIN) $(LIBS)
 	@echo "Built: $(STRESS_BIN)"
+
+test: stress
+	./$(STRESS_BIN)
 
 clean:
 	rm -f $(SERVER_BIN) $(CLIENT_BIN) $(STRESS_BIN)
