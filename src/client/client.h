@@ -50,6 +50,10 @@ public:
     // Return the size (in bytes) of `filename`.
     uint64_t fern_stat(const std::string& filename);
 
+    // Query server-side cache and connection stats.
+    // Returns the raw plaintext response from the server.
+    std::string fern_stats();
+
 private:
     int      fd_;           // Connected socket
     uint32_t next_req_id_;  // Monotonically increasing request counter

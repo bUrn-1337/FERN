@@ -148,3 +148,10 @@ uint64_t Client::fern_stat(const std::string& filename) {
     std::memcpy(&size_net, resp.payload.data(), 8);
     return be64toh(size_net);
 }
+
+// ─── fern_stats ───────────────────────────────────────────────────────────────
+
+std::string Client::fern_stats() {
+    auto resp = round_trip(Message::make(OP_STATS, next_req_id_++));
+    return std::string(resp.payload.begin(), resp.payload.end());
+}

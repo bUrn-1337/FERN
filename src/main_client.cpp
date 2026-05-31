@@ -17,6 +17,7 @@ static void print_usage() {
         "  read  <filename> [off] [len] Read file (or a slice)\n"
         "  delete <filename>            Delete file on server\n"
         "  stat  <filename>             Print file size\n"
+        "  stats                        Print server cache and connection stats\n"
         "  quit / exit                  Disconnect and exit\n"
         "  help                         Show this message\n";
 }
@@ -124,6 +125,11 @@ int main(int argc, char* argv[]) {
                     uint64_t size = client.fern_stat(filename);
                     printf("'%s': %llu bytes\n", filename.c_str(),
                            static_cast<unsigned long long>(size));
+                }
+
+                // ── stats ─────────────────────────────────────────────────
+                else if (cmd == "stats") {
+                    std::cout << client.fern_stats() << "\n";
                 }
 
                 // ── quit ──────────────────────────────────────────────────

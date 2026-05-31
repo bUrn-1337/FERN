@@ -3,6 +3,7 @@
 #include "../common/message.h"
 #include "filestore.h"
 
+#include <atomic>
 #include <string>
 
 // ─── Session ─────────────────────────────────────────────────────────────────
@@ -16,12 +17,13 @@
 //
 class Session {
 public:
-    // client_fd  — accepted socket from accept()
-    // store      — shared FileStore (thread-safe at the POSIX level)
-    // client_addr — dotted-decimal IP, used only for log messages
-    Session(int client_fd, FileStore& store, std::string client_addr);
+    // client_fd        — accepted socket from accept()
+    // store            — shared FileStore (thread-safe via RW locks)
+    // client_addr      — "ip:port" string used only for log messages
+    // connected_clients — server-wide counter; session decrements on exit
+    Session(int client_fd, FileStore& store, std::string client_addr,
+            std::atomic<int>& connected_clients);
 
-    // Non-copyable; moving is fine.
     Session(const Session&)            = delete;
     Session& operator=(const Session&) = delete;
 
@@ -30,16 +32,18 @@ public:
     void run();
 
 private:
-    int        fd_;     // Connected socket descriptor
-    FileStore& store_;
-    std::string addr_;  // "ip:port" string for logging
+    int               fd_;
+    FileStore&        store_;
+    std::string       addr_;
+    std::atomic<int>& connected_clients_;
 
     // ── Request dispatch helpers ─────────────────────────────────────────────
     // Each returns a response Message ready to be sent back.
 
-    Message handle_read  (const Message& req);
-    Message handle_write (const Message& req);
-    Message handle_delete(const Message& req);
-    Message handle_list  (const Message& req);
-    Message handle_stat  (const Message& req);
+    Message handle_read   (const Message& req);
+    Message handle_write  (const Message& req);
+    Message handle_delete (const Message& req);
+    Message handle_list   (const Message& req);
+    Message handle_stat   (const Message& req);
+    Message handle_stats  (const Message& req);   // Cache + server stats
 };
