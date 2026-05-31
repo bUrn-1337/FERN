@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../common/crypto.h"
 #include "../common/message.h"
 
 #include <cstdint>
@@ -55,10 +56,10 @@ public:
     std::string fern_stats();
 
 private:
-    int      fd_;           // Connected socket
-    uint32_t next_req_id_;  // Monotonically increasing request counter
+    int                  fd_;            // Connected socket
+    uint32_t             next_req_id_;   // Monotonically increasing request counter
+    std::vector<uint8_t> session_key_;   // 32-byte AES key derived during handshake
 
-    // Send a request and block until the matching OP_ACK arrives.
-    // Throws if the server returns OP_ERROR.
+    // Encrypt, send, receive, decrypt.  Throws if the server returns OP_ERROR.
     Message round_trip(Message req);
 };

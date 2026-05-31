@@ -12,7 +12,8 @@ constexpr uint8_t OP_WRITE  = 0x02;  // Write bytes to a file
 constexpr uint8_t OP_DELETE = 0x03;  // Delete a file
 constexpr uint8_t OP_LIST   = 0x04;  // List files in root
 constexpr uint8_t OP_STAT   = 0x05;  // Get file metadata
-constexpr uint8_t OP_STATS  = 0x06;  // Query server-side stats (cache hits, clients, …)
+constexpr uint8_t OP_STATS     = 0x06;  // Query server-side stats (cache hits, clients, …)
+constexpr uint8_t OP_HANDSHAKE = 0x07;  // ECDH public key exchange (first message on connect)
 
 // Server → Client responses
 constexpr uint8_t OP_ACK    = 0x10;  // Generic success acknowledgement

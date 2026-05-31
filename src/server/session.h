@@ -1,10 +1,12 @@
 #pragma once
 
+#include "../common/crypto.h"
 #include "../common/message.h"
 #include "filestore.h"
 
 #include <atomic>
 #include <string>
+#include <vector>
 
 // ─── Session ─────────────────────────────────────────────────────────────────
 //
@@ -32,10 +34,11 @@ public:
     void run();
 
 private:
-    int               fd_;
-    FileStore&        store_;
-    std::string       addr_;
-    std::atomic<int>& connected_clients_;
+    int                    fd_;
+    FileStore&             store_;
+    std::string            addr_;
+    std::atomic<int>&      connected_clients_;
+    std::vector<uint8_t>   session_key_;   // Derived after ECDH handshake
 
     // ── Request dispatch helpers ─────────────────────────────────────────────
     // Each returns a response Message ready to be sent back.

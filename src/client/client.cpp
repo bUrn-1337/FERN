@@ -39,6 +39,10 @@ Client::Client(const std::string& host, uint16_t port)
     }
 
     ::freeaddrinfo(res);
+
+    // Perform ECDH handshake immediately after connecting.
+    // All subsequent messages on this socket are encrypted with the derived key.
+    session_key_ = crypto::client_handshake(fd_);
 }
 
 // ─── Destructor ───────────────────────────────────────────────────────────────
@@ -53,18 +57,24 @@ Client::~Client() {
 // ─── round_trip ───────────────────────────────────────────────────────────────
 
 Message Client::round_trip(Message req) {
+    // Encrypt payload before sending; update payload_len to reflect blob size.
+    req.payload = crypto::encrypt(session_key_, req.payload);
+    req.header.payload_len = static_cast<uint32_t>(req.payload.size());
     send_message(fd_, req);
 
-    Message resp;
-    if (!recv_message(fd_, resp))
+    // Receive and decrypt.  decrypt() throws on GCM tag mismatch.
+    Message wire;
+    if (!recv_message(fd_, wire))
         throw std::runtime_error("Server closed connection unexpectedly");
+    wire.payload = crypto::decrypt(session_key_, wire.payload);
+    wire.header.payload_len = static_cast<uint32_t>(wire.payload.size());
 
-    if (resp.header.op == OP_ERROR) {
-        std::string err(resp.payload.begin(), resp.payload.end());
+    if (wire.header.op == OP_ERROR) {
+        std::string err(wire.payload.begin(), wire.payload.end());
         throw std::runtime_error("Server error: " + err);
     }
 
-    return resp;
+    return wire;
 }
 
 // ─── fern_read ────────────────────────────────────────────────────────────────

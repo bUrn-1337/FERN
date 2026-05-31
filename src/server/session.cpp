@@ -21,30 +21,49 @@ void Session::run() {
     std::cout << "[session] client connected: " << addr_ << "\n";
 
     try {
-        Message req;
-        while (recv_message(fd_, req)) {
+        // ── ECDH handshake ───────────────────────────────────────────────────
+        // Must complete before any file-operation message is processed.
+        // Throws on failure — the outer catch will close the socket.
+        session_key_ = crypto::server_handshake(fd_);
+        std::cout << "[session] handshake complete: " << addr_ << "\n";
+
+        // ── Encrypted message loop ───────────────────────────────────────────
+        // recv_message reads the wire frame (plaintext header + encrypted payload).
+        // We decrypt the payload, dispatch, then encrypt the response payload
+        // before sending.  If decrypt() throws (GCM tag mismatch), the outer
+        // catch closes the connection without sending any response — this is
+        // intentional: responding to forged messages helps attackers.
+        Message wire;
+        while (recv_message(fd_, wire)) {
+            // Decrypt payload in-place; throws on authentication failure.
+            wire.payload = crypto::decrypt(session_key_, wire.payload);
+            wire.header.payload_len = static_cast<uint32_t>(wire.payload.size());
+
             Message resp;
             try {
-                switch (req.header.op) {
-                    case OP_READ:   resp = handle_read   (req); break;
-                    case OP_WRITE:  resp = handle_write  (req); break;
-                    case OP_DELETE: resp = handle_delete (req); break;
-                    case OP_LIST:   resp = handle_list   (req); break;
-                    case OP_STAT:   resp = handle_stat   (req); break;
-                    case OP_STATS:  resp = handle_stats  (req); break;
+                switch (wire.header.op) {
+                    case OP_READ:   resp = handle_read   (wire); break;
+                    case OP_WRITE:  resp = handle_write  (wire); break;
+                    case OP_DELETE: resp = handle_delete (wire); break;
+                    case OP_LIST:   resp = handle_list   (wire); break;
+                    case OP_STAT:   resp = handle_stat   (wire); break;
+                    case OP_STATS:  resp = handle_stats  (wire); break;
                     default:
-                        resp = Message::make_error(req.header.request_id,
+                        resp = Message::make_error(wire.header.request_id,
                                    "Unknown opcode: " +
-                                   std::to_string(req.header.op));
+                                   std::to_string(wire.header.op));
                 }
             } catch (const std::exception& e) {
                 // Operation-level error — send OP_ERROR, keep session alive.
-                resp = Message::make_error(req.header.request_id, e.what());
+                resp = Message::make_error(wire.header.request_id, e.what());
             }
+
+            // Encrypt response payload before sending.
+            resp.payload = crypto::encrypt(session_key_, resp.payload);
+            resp.header.payload_len = static_cast<uint32_t>(resp.payload.size());
             send_message(fd_, resp);
         }
     } catch (const std::exception& e) {
-        // Socket-level error — connection is broken.
         std::cerr << "[session] " << addr_ << " error: " << e.what() << "\n";
     }
 
